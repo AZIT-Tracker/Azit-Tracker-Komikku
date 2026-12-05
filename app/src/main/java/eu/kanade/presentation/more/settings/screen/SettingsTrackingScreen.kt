@@ -102,7 +102,7 @@ object SettingsTrackingScreen : SearchableSettings {
         val trackerManager = remember { Injekt.get<TrackerManager>() }
         val sourceManager = remember { Injekt.get<SourceManager>() }
         // KMK -->
-        val showQueue by trackPreferences.showTrackingQueue().collectAsState()
+        val showQueue by trackPreferences.showTrackingQueue.collectAsState()
         val navigator = LocalNavigator.currentOrThrow
         // KMK <--
 
@@ -150,15 +150,15 @@ object SettingsTrackingScreen : SearchableSettings {
 
         return listOf(
             Preference.PreferenceItem.SwitchPreference(
-                preference = trackPreferences.trackOnAddingToLibrary(),
+                preference = trackPreferences.trackOnAddingToLibrary,
                 title = stringResource(KMR.strings.pref_track_on_add_library),
             ),
             Preference.PreferenceItem.SwitchPreference(
-                preference = trackPreferences.autoUpdateTrack(),
+                preference = trackPreferences.autoUpdateTrack,
                 title = stringResource(MR.strings.pref_auto_update_manga_sync),
             ),
             Preference.PreferenceItem.ListPreference(
-                preference = trackPreferences.autoUpdateTrackOnMarkRead(),
+                preference = trackPreferences.autoUpdateTrackOnMarkRead,
                 entries = AutoTrackState.entries
                     .associateWith { stringResource(it.titleRes) }
                     .toPersistentMap(),
@@ -166,7 +166,7 @@ object SettingsTrackingScreen : SearchableSettings {
             ),
             // KMK -->
             Preference.PreferenceItem.SwitchPreference(
-                preference = trackPreferences.autoSyncProgressFromTrackers(),
+                preference = trackPreferences.autoSyncProgressFromTrackers,
                 title = stringResource(KMR.strings.pref_auto_sync_progress_from_trackers),
             ),
             Preference.PreferenceItem.TextPreference(
@@ -177,7 +177,7 @@ object SettingsTrackingScreen : SearchableSettings {
             // KMK <--
             // SY -->
             Preference.PreferenceItem.SwitchPreference(
-                preference = trackPreferences.resolveUsingSourceMetadata(),
+                preference = trackPreferences.resolveUsingSourceMetadata,
                 title = stringResource(SYMR.strings.pref_tracker_resolve_using_source_metadata),
                 subtitle = stringResource(SYMR.strings.pref_tracker_resolve_using_source_metadata_summary),
             ),
@@ -243,7 +243,7 @@ object SettingsTrackingScreen : SearchableSettings {
                 title = stringResource(KMR.strings.tracking_queue_title),
                 preferenceItems = listOfNotNull(
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = trackPreferences.showTrackingQueue(),
+                        preference = trackPreferences.showTrackingQueue,
                         title = stringResource(KMR.strings.pref_show_tracking_queue),
                         subtitle = stringResource(KMR.strings.pref_show_tracking_queue_summary),
                     ),
@@ -257,7 +257,7 @@ object SettingsTrackingScreen : SearchableSettings {
                 title = stringResource(KMR.strings.azit_settings_title),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
-                        preference = trackPreferences.azitAutoBind(),
+                        preference = trackPreferences.azitAutoBind,
                         title = stringResource(KMR.strings.pref_azit_auto_bind),
                         subtitle = stringResource(KMR.strings.pref_azit_auto_bind_summary),
                     ),

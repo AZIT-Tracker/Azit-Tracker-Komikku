@@ -150,8 +150,8 @@ class SyncChapterProgressWithTrack(
      */
     private suspend fun deleteAutoMarkedRead(mangaId: Long, chapters: List<Chapter>) {
         if (chapters.isEmpty()) return
-        if (!downloadPreferences.removeAfterMarkedAsRead().get()) return
-        if (!downloadPreferences.removeAfterAutoMarkedAsRead().get()) return
+        if (!downloadPreferences.removeAfterMarkedAsRead.get()) return
+        if (!downloadPreferences.removeAfterAutoMarkedAsRead.get()) return
         try {
             val manga = getManga.await(mangaId) ?: return
             deleteDownload.awaitAll(manga, *chapters.map { it.copy(read = true) }.toTypedArray())

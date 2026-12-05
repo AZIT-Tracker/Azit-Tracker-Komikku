@@ -491,7 +491,7 @@ class Azit(id: Long) : BaseTracker(id, "Azit Tracker"), DeletableTracker {
      * ([AddTracks], `requireFavorite = false`). A title Azit doesn't have is skipped.
      */
     suspend fun autoBind(mangaId: Long, requireFavorite: Boolean = true) {
-        if (!isLoggedIn || !trackPreferences.azitAutoBind().get()) return
+        if (!isLoggedIn || !trackPreferences.azitAutoBind.get()) return
         try {
             if (requireFavorite && getManga.await(mangaId)?.favorite != true) return
             linkManga(mangaId)
@@ -502,7 +502,7 @@ class Azit(id: Long) : BaseTracker(id, "Azit Tracker"), DeletableTracker {
 
     /** After login: library manga already tracked on AniList get bound to Azit too, one at a time. */
     private suspend fun bindLibraryFromAnilist() {
-        if (!trackPreferences.azitAutoBind().get()) return
+        if (!trackPreferences.azitAutoBind.get()) return
         try {
             val mangaIds = getTracks.await()
                 .groupBy { it.mangaId }

@@ -48,31 +48,31 @@ class TrackPreferences(
     )
     // KMK <--
 
-    fun anilistScoreType() = preferenceStore.getString("anilist_score_type", Anilist.POINT_10)
+    val anilistScoreType: Preference<String> = preferenceStore.getString("anilist_score_type", Anilist.POINT_10)
 
-    fun autoUpdateTrack() = preferenceStore.getBoolean("pref_auto_update_manga_sync_key", true)
+    val autoUpdateTrack: Preference<Boolean> = preferenceStore.getBoolean("pref_auto_update_manga_sync_key", true)
 
-    fun trackOnAddingToLibrary() = preferenceStore.getBoolean("track_on_adding_to_library", true)
+    val trackOnAddingToLibrary: Preference<Boolean> = preferenceStore.getBoolean("track_on_adding_to_library", true)
 
-    fun autoUpdateTrackOnMarkRead() = preferenceStore.getEnum(
+    val autoUpdateTrackOnMarkRead: Preference<AutoTrackState> = preferenceStore.getEnum(
         "pref_auto_update_manga_on_mark_read",
         AutoTrackState.ALWAYS,
     )
 
     // SY -->
-    fun resolveUsingSourceMetadata() = preferenceStore.getBoolean(
+    val resolveUsingSourceMetadata: Preference<Boolean> = preferenceStore.getBoolean(
         "pref_resolve_using_source_metadata_key",
         true,
     )
     // SY <--
 
     // KMK -->
-    fun autoSyncProgressFromTrackers() = preferenceStore.getBoolean("pref_auto_sync_progress_from_trackers_key", true)
+    val autoSyncProgressFromTrackers: Preference<Boolean> = preferenceStore.getBoolean("pref_auto_sync_progress_from_trackers_key", true)
 
     /** Azit Tracker: bind a library manga automatically the first time one of its chapters is read. */
-    fun azitAutoBind() = preferenceStore.getBoolean("pref_azit_auto_bind_key", true)
+    val azitAutoBind: Preference<Boolean> = preferenceStore.getBoolean("pref_azit_auto_bind_key", true)
 
     /** Settings -> Tracking: show the chapters read that a tracker has not accepted yet. */
-    fun showTrackingQueue() = preferenceStore.getBoolean("pref_show_tracking_queue_key", false)
+    val showTrackingQueue: Preference<Boolean> = preferenceStore.getBoolean("pref_show_tracking_queue_key", false)
     // KMK <--
 }

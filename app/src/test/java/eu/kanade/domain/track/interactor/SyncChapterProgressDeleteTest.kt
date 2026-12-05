@@ -57,8 +57,8 @@ class SyncChapterProgressDeleteTest {
             }
         }
         val preferences = mockk<DownloadPreferences> {
-            every { removeAfterMarkedAsRead() } returns boolPref(removeAfterMarked)
-            every { removeAfterAutoMarkedAsRead() } returns boolPref(removeAfterAutoMarked)
+            every { removeAfterMarkedAsRead } returns boolPref(removeAfterMarked)
+            every { removeAfterAutoMarkedAsRead } returns boolPref(removeAfterAutoMarked)
         }
         val getChapters = mockk<GetChaptersByMangaId> { coEvery { await(1L, any()) } returns chapters }
         val getManga = mockk<GetManga> { coEvery { await(1L) } returns manga }

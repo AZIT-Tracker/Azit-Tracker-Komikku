@@ -83,8 +83,8 @@ class SyncChapterEditionTest {
             insertTrack = mockk<InsertTrack>(relaxed = true),
             getChaptersByMangaId = mockk<GetChaptersByMangaId> { coEvery { await(1L, any()) } returns chapters },
             downloadPreferences = mockk<DownloadPreferences> {
-                every { removeAfterMarkedAsRead() } returns falsePref
-                every { removeAfterAutoMarkedAsRead() } returns falsePref
+                every { removeAfterMarkedAsRead } returns falsePref
+                every { removeAfterAutoMarkedAsRead } returns falsePref
             },
             deleteDownload = mockk<DeleteDownload>(relaxed = true),
             getManga = mockk<GetManga> { coEvery { await(1L) } returns manga },

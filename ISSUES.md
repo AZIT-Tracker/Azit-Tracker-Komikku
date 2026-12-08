@@ -50,6 +50,24 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 - **Fix:** replace the names only in user-facing text: in string resources (`i18n*/**/strings.xml`, `plurals.xml`) and inside string literals of code lines, leaving identifiers alone.
 - **Upstream:** not applicable (Komikku's own tooling).
 
+## The cherry-pick log's `update` can overwrite a `mark` made while it runs
+
+- **Severity:** race (only the cherry-pick log tooling; needs two processes writing `cherrypick_log.md` at once)
+- **Where:** `cmd_update` and `cmd_mark` in `.claude/skills/cherrypick-log/update_cherrypick_log.py`.
+- **What happens:** `cmd_update` reads the log's rows at the start, spends seconds to minutes fetching and detecting, then rewrites the whole file from that snapshot. A `mark` (or another `update`) that writes the file in between is lost: its status and note disappear with no warning. Two agents working in the same checkout hit this: one `update` rewrote the log while another session amended the commit holding it, dropping 576 rows' statuses and notes until the file was restored from git.
+- **How to hit it:** start `update` (with a fetch, so it runs long), and run `mark <hash> --note …` from another shell before it finishes. The note is gone afterwards.
+- **Fix:** take an exclusive lock (`fcntl.flock` on a lock file next to the log) around read-modify-write in both commands, or have `cmd_update` re-read the file just before writing and refuse (or merge Status and Notes) when it changed since the start.
+- **Upstream:** not applicable (Komikku's own tooling).
+
+## The cherry-pick log's `added_by` can't find a library declared with `group =` and `name =`
+
+- **Severity:** minor (only the cherry-pick log tooling; neither mihon's nor TachiyomiSY's catalogs use that form today)
+- **Where:** `name_pattern` and `Builder.added_by` in `.claude/skills/cherrypick-log/update_cherrypick_log.py`.
+- **What happens:** `added_by` finds the upstream commit that first added a missing dependency by searching for `group:artifact` as a whole name. A catalog line written as `x = { group = "g", name = "a", version.ref = "v" }` never contains `g:a`, so the search finds nothing (or only an older build-script line), and Details say ``added by: not found`` instead of naming the commit and its status. `catalog_entries` itself reads that form fine, so the dependency is still reported missing.
+- **How to hit it:** an upstream commit adds a library in the `group =` / `name =` form, and a later Renovate bump of it, co-authored by a person, is missing here.
+- **Fix:** also search with a pattern that matches both fields on one line, such as `group *= *"g".*name *= *"a"` (and the reverse order), and take the oldest commit either search finds.
+- **Upstream:** not applicable (Komikku's own tooling).
+
 ## `sync_log_rows.py` can put the rows a pick touched in the wrong order
 
 - **Severity:** minor (only the cherry-pick log's order; the next full `update` corrects it)
@@ -58,3 +76,52 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 - **How to hit it:** pick a commit whose `mark` changes a row that anchors other rows (an SY copy whose mihon original becomes `O`), so that `update --no-fetch` moves rows the pick didn't touch, then run `sync_log_rows.py`.
 - **Fix:** keep the touched rows in their computed order among themselves: place them as one sequence, each relative to the nearest untouched row that keeps its relative position in both orders, or also move the untouched rows `update` moved because of the touched ones.
 - **Upstream:** not applicable (Komikku's own tooling).
+
+## What's new from the just-updated dialog is lost if the activity is recreated during the lookup
+
+- **Severity:** minor (only while the release notes are being fetched, usually under a second)
+- **Where:** `onOpenWhatsNew` of the `WhatsNewDialog` in `MainActivity.onCreate` (`app/src/main/java/eu/kanade/tachiyomi/ui/main/MainActivity.kt`), which calls `AboutScreen.getReleaseNotes`.
+- **What happens:** the lookup runs on `Migrator.scope`, not the activity, and its result pushes `WhatsNewScreen` with `navigator?.push`, the field of the activity that started it. If the activity is recreated (rotation, theme change) before the lookup ends, the screen goes to the old activity's navigator and never shows. `isCheckingWhatsNew` is only remembered, so the new activity also forgets the lookup; a pending app update then shows right away.
+- **How to hit it:** update the app, tap "What's new" in the just-updated dialog and rotate the device before the screen opens.
+- **Don't just save `isCheckingWhatsNew`:** making it `rememberSaveable` (suggested in review of komikku-app/komikku#2051) is worse than the bug. `Migrator.scope` is an app-wide `CoroutineScope(Dispatchers.IO + Job())`, so the lookup outlives the activity, and its `onFinish` clears the `isCheckingWhatsNew` state of the composition that started it. The recreated activity restores its own copy as `true`, and nothing ever sets that copy back to `false`. `CheckForUpdates` waits on that flag (`isShowingWhatsNew`) before pushing a pending update, so the update screen would never show while the app process lives, instead of showing too early.
+- **Fix:** run the lookup in the composition (`rememberCoroutineScope`) or keep its result in saved state (as `CheckForUpdates` does with `pendingUpdate`), and push `WhatsNewScreen` from the current navigator.
+- **Upstream:** not applicable (the What's new flow is Komikku's own).
+
+## A replaced or cancelled app update download keeps writing to `update.apk`
+
+- **Severity:** race (needs a download replaced while it runs, then a network error in the old one)
+- **Where:** `downloadFileWithResume` in `core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt` (Komikku's `5a893927a3`), called from `downloadApk` in `app/src/main/java/eu/kanade/tachiyomi/data/updater/AppUpdateDownloadJob.kt`.
+- **What happens:** the function is blocking code: it never checks whether its worker was cancelled, never cancels the OkHttp call, and `exponentialBackoff` sleeps the thread. When WorkManager cancels the worker (`AppUpdateDownloadJob.stop`, `cancelScheduled`, or `start` replacing it with `ExistingWorkPolicy.REPLACE`), the old download keeps running until its stream ends or it runs out of retries. Each retry reopens `outputFile` by path and resumes from its length. If the new worker downloads another URL, it has deleted `update.apk` and started the new APK there, so the old worker appends bytes of the old release at the new file's length and the install fails as an invalid package. A replacement of the same URL writes the same bytes at the same offsets, which is harmless.
+- **How to hit it:** while an auto-download of a stable release runs, tap Download in What's coming (a preview APK). Lose the network briefly so the old download fails and retries before the new one finishes.
+- **Fix:** make the loop cancellable: pass the worker's `isStopped` (or make the function `suspend` and use `ensureActive`), check it between reads and before each retry, and cancel the call when it is set. Or download each URL to its own temporary file and rename it to `update.apk` when complete.
+- **Not fixed in komikku-app/komikku's feat/app-update:** the trigger is rare and the fix changes the shared network helper in `core/common`, which is beyond that branch's update-check changes.
+- **Upstream:** not applicable (Komikku's own resume download; mihon and SY download the update without it).
+
+## A resumed app update download is corrupted when the server ignores `Range`
+
+- **Severity:** minor (GitHub's release downloads honor `Range`; needs a server or proxy that doesn't)
+- **Where:** `downloadFileWithResume` and `saveResponseToFile` in `core/common/src/main/kotlin/eu/kanade/tachiyomi/network/NetworkHelper.kt`.
+- **What happens:** a resumed request sends `Range: bytes=<length>-`, and any successful response is written from that offset. A server that ignores the header answers 200 with the whole file, which is then written after the bytes already there: the APK grows by the part already downloaded and fails to install. `downloadApk` keeps a partial `update.apk` of the same URL on purpose so that it resumes, so every interrupted download goes through this path.
+- **How to hit it:** interrupt an app update download, then resume it through a proxy or mirror that strips `Range` or answers 200.
+- **Fix:** write from the offset only for a 206. For a 200 with `downloadedBytes > 0`, truncate the file (`setLength(0)`) and write from 0.
+- **Not fixed in komikku-app/komikku's feat/app-update:** unlikely with GitHub, and the small fix belongs with the cancellation fix above in the shared helper.
+- **Upstream:** not applicable (Komikku's own resume download).
+
+## Kavita and Suwayomi source IDs are computed in two places
+
+- **Severity:** minor (no user impact today; the copies can drift apart)
+- **Where:** `KAVITA_IDS` and `SUWAYOMI_IDS` in `source-api/src/commonMain/kotlin/exh/source/SourceIds.kt` (used by `Kavita.getAcceptedSources` and `Suwayomi.getAcceptedSources`), and the ID computations in `Kavita.loadOAuth` (`app/src/main/java/eu/kanade/tachiyomi/data/track/kavita/Kavita.kt`) and `SuwayomiApi` (`app/src/main/java/eu/kanade/tachiyomi/data/track/suwayomi/SuwayomiApi.kt`).
+- **What happens:** the trackers accept sources by ID, and the accepted IDs come from `sourceIdOf` in `SourceIds.kt`. The tracker code still hashes the same keys (`kavita_<n>/all/1`, `tachidesk/en/1`) with its own MD5 code to find the source it reads preferences from. If one side changes its key (an extension renames its source or bumps `versionId`) and the other doesn't, the tracker accepts a source it can't log in to, or logs in to one it no longer accepts. `SourceIdsTest` pins both constants to today's values, so only a change to `SourceIds.kt` is caught.
+- **Fix:** have `Kavita.loadOAuth` loop over `KAVITA_IDS.withIndex()` (the set keeps the order of instances 1 to 3, which `oauth.authentications` is indexed by) and `SuwayomiApi` use `SUWAYOMI_IDS.single()`, deleting their MD5 code.
+- **Not fixed in komikku-app/komikku's chore/source-id-matching:** that branch only replaces class-name matching with ID matching, and both files are mihon code; changing how they find their source is a separate change to upstream code.
+- **Upstream:** not applicable (mihon matches these trackers by class name and computes the IDs only in the tracker code).
+
+## Delegated source IDs are kept after their extension is uninstalled
+
+- **Severity:** minor (until the app restarts)
+- **Where:** `toInternalSource` and `currentDelegatedSources` in `app/src/main/java/eu/kanade/tachiyomi/source/AndroidSourceManager.kt`, and `handleSourceLibrary` in `app/src/main/java/exh/source/SourceHelper.kt`.
+- **What happens:** `toInternalSource` adds an entry to `currentDelegatedSources` for every delegated extension source, and nothing removes one. When a delegated extension (MangaDex, NHentai, Pururin, 8Muses, LANraragi) is uninstalled, its IDs stay in `mangaDexSourceIds`, `nHentaiSourceIds`, `lanraragiSourceIds` and `metadataDelegatedSourceIds` until the process restarts, so its manga are still treated as delegated (for example by the MangaDex follows sync in `LibraryUpdateJob`, or `isMetadataSource`).
+- **How to hit it:** uninstall the MangaDex extension while the app runs, then run a library update with MangaDex follows sync on.
+- **Fix:** rebuild `currentDelegatedSources` from the delegated sources of each extension-list emission (replace its contents in one step, so `handleSourceLibrary` runs once), instead of only adding to it.
+- **Not fixed in komikku-app/komikku's chore/source-id-matching:** the problem predates that branch (class-name matching had it too), and the fix changes how the map is filled, beyond replacing class names with IDs.
+- **Upstream:** not fixed; SY master fills the map the same way.

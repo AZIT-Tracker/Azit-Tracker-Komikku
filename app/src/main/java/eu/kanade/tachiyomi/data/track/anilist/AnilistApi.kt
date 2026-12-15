@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.track.anilist
 import android.net.Uri
 import androidx.core.net.toUri
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.ReadingEntry
 import eu.kanade.tachiyomi.data.track.anilist.dto.ALAddMangaResult
 import eu.kanade.tachiyomi.data.track.anilist.dto.ALCurrentUserResult
 import eu.kanade.tachiyomi.data.track.anilist.dto.ALError
@@ -23,6 +24,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.Call
@@ -348,6 +355,61 @@ class AnilistApi(val client: OkHttpClient, interceptor: AnilistInterceptor) {
     fun createOAuth(token: String): ALOAuth {
         return ALOAuth(token, "Bearer", System.currentTimeMillis() + 31536000000, 31536000000)
     }
+
+    // KMK -->
+    /** The manga being read, from the user's own list. */
+    suspend fun getReadingList(userId: Int): List<ReadingEntry> {
+        return withIOContext {
+            val query = $$"""
+            |query ($id: Int!) {
+                |MediaListCollection(userId: $id, type: MANGA, status: CURRENT) {
+                    |lists {
+                        |entries {
+                            |progress
+                            |media {
+                                |id
+                                |title {
+                                    |userPreferred
+                                |}
+                                |coverImage {
+                                    |large
+                                |}
+                            |}
+                        |}
+                    |}
+                |}
+            |}
+            |
+            """.trimMargin()
+            val payload = buildJsonObject {
+                put("query", query)
+                putJsonObject("variables") {
+                    put("id", userId)
+                }
+            }
+            val response = with(json) {
+                authClient.newCall(POST(API_URL, body = payload.toString().toRequestBody(jsonMime)))
+                    .awaitALSuccess()
+                    .parseAs<JsonObject>()
+            }
+            response["data"]!!.jsonObject["MediaListCollection"]!!.jsonObject["lists"]!!.jsonArray
+                .flatMap { it.jsonObject["entries"]!!.jsonArray }
+                .map { element ->
+                    val entry = element.jsonObject
+                    val media = entry["media"]!!.jsonObject
+                    val mediaId = media["id"]!!.jsonPrimitive.long
+                    ReadingEntry(
+                        remoteId = mediaId,
+                        title = media["title"]!!.jsonObject["userPreferred"]!!.jsonPrimitive.content,
+                        coverUrl = media["coverImage"]!!.jsonObject["large"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        progress = entry["progress"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                        trackingUrl = mangaUrl(mediaId),
+                    )
+                }
+                .distinctBy { it.remoteId } // one title can sit in several custom lists
+        }
+    }
+    // KMK <--
 
     suspend fun getCurrentUser(): Pair<Int, String> {
         return withIOContext {

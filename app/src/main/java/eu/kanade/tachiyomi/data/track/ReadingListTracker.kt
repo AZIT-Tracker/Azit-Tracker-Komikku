@@ -1,0 +1,18 @@
+package eu.kanade.tachiyomi.data.track
+
+// KMK -->
+/** One title of the "reading" list kept on a tracker's site. */
+data class ReadingEntry(
+    val remoteId: Long,
+    val title: String,
+    val coverUrl: String = "",
+    /** The last chapter read there, when the list says it. */
+    val progress: Double = 0.0,
+    val trackingUrl: String = "",
+)
+
+/** A tracker that can send the list of what you are reading, to find those titles and add them to the library. */
+interface ReadingListTracker : Tracker {
+    suspend fun getReadingList(): List<ReadingEntry>
+}
+// KMK <--

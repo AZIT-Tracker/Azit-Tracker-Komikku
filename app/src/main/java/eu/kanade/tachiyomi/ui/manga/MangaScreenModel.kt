@@ -45,6 +45,7 @@ import eu.kanade.domain.track.interactor.TrackChapter
 import eu.kanade.domain.track.model.AutoTrackState
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.service.TrackPreferences
+import eu.kanade.domain.track.service.isConnectionError
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.manga.DownloadAction
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
@@ -1478,6 +1479,10 @@ class MangaScreenModel(
                 logcat(LogPriority.ERROR, e) {
                     "Failed to refresh track data mangaId=$mangaId for service ${track!!.id}"
                 }
+                // KMK -->
+                // Unreachable: no message, what waits says so when it is sent
+                if (e.isConnectionError()) return@forEach
+                // KMK <--
                 withUIContext {
                     context.toast(
                         context.stringResource(

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.track.ReadingEntry
 import eu.kanade.tachiyomi.data.track.model.TrackMangaMetadata
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.data.track.myanimelist.dto.MALListItem
@@ -22,6 +23,12 @@ import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.PkceUtil
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import okhttp3.FormBody
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -197,6 +204,41 @@ class MyAnimeListApi(
             }
         }
     }
+
+    // KMK -->
+    /** The manga being read, from the user's own list. */
+    suspend fun getReadingList(offset: Int = 0): List<ReadingEntry> {
+        return withIOContext {
+            val url = "$BASE_API_URL/users/@me/mangalist".toUri().buildUpon()
+                .appendQueryParameter("status", "reading")
+                .appendQueryParameter("nsfw", "true")
+                .appendQueryParameter("fields", "list_status,main_picture")
+                .appendQueryParameter("limit", LIST_PAGINATION_AMOUNT.toString())
+                .appendQueryParameter("offset", offset.toString())
+                .build()
+            val response = with(json) {
+                authClient.newCall(GET(url.toString()))
+                    .awaitSuccess()
+                    .parseAs<JsonObject>()
+            }
+            val page = response["data"]!!.jsonArray.map { element ->
+                val node = element.jsonObject["node"]!!.jsonObject
+                val mangaId = node["id"]!!.jsonPrimitive.long
+                val picture = node["main_picture"] as? JsonObject
+                ReadingEntry(
+                    remoteId = mangaId,
+                    title = node["title"]!!.jsonPrimitive.content,
+                    coverUrl = (picture?.get("large") ?: picture?.get("medium"))?.jsonPrimitive?.content.orEmpty(),
+                    progress = element.jsonObject["list_status"]?.jsonObject
+                        ?.get("num_chapters_read")?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                    trackingUrl = "https://myanimelist.net/manga/$mangaId",
+                )
+            }
+            val hasNext = (response["paging"] as? JsonObject)?.get("next") != null
+            if (hasNext) page + getReadingList(offset + LIST_PAGINATION_AMOUNT) else page
+        }
+    }
+    // KMK <--
 
     // SY -->
     suspend fun getMangaMetadata(track: DomainTrack): TrackMangaMetadata {

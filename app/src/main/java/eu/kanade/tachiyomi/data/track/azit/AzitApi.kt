@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.track.azit
 
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitDuplicates
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitEntry
+import eu.kanade.tachiyomi.data.track.azit.dto.AzitListRow
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitMe
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitMediaPage
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitProgressWrite
@@ -129,6 +130,14 @@ class AzitApi(
         json.decodeFromString<List<AzitSection>>(response)
     }
 
+    // KMK -->
+    /** Every manga / comic of the library with its status and progress. */
+    suspend fun listsExport(): List<AzitListRow> = withIOContext {
+        val response = execute { client.newCall(GET("${server()}$LISTS_EXPORT", headers(token()))).awaitSuccess() }
+        json.decodeFromString<List<AzitListRow>>(response)
+    }
+    // KMK <--
+
     /** The current state of a bound title. */
     suspend fun entry(mediaId: Long): AzitEntry = withIOContext {
         val response = execute { client.newCall(GET("${server()}$ENTRY/$mediaId", headers(token()))).awaitSuccess() }
@@ -186,6 +195,7 @@ class AzitApi(
         // KMK -->
         const val DUPLICATES = "/api/tracking/duplicates"
         const val IMAGES = "/api/tracking/images"
+        const val LISTS_EXPORT = "/api/tracking/lists-export"
         // KMK <--
         const val ENTRY = "/api/tracking/entry"
         const val MEDIA = "/api/media"

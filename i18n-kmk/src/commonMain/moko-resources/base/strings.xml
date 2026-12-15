@@ -117,6 +117,12 @@
     <string name="download_cache_renew_interval_info">If set to "manual", either refresh each manga or using the "Reindex downloads" action in "Advanced"</string>
     <!-- Tracking section -->
     <string name="pref_auto_sync_progress_from_trackers">Auto sync progress from Trackers</string>
+    <string name="reading_list_check">Add from reading list</string>
+    <string name="reading_list_check_summary">See what you are reading on each tracker that no series of your library is linked to, and search it to add it</string>
+    <string name="reading_list_title">Reading list</string>
+    <string name="reading_list_no_tracker">Log in to Azit Tracker, AniList or MyAnimeList first</string>
+    <string name="reading_list_none">Everything you are reading on %1$s is in your library</string>
+    <string name="reading_list_progress">Chapter %1$s read</string>
     <string name="unlinked_entries_check">Check unlinked entries</string>
     <string name="unlinked_entries_check_summary">See which series of your library are not linked to each tracker, and open them to link them</string>
     <string name="unlinked_entries_title">Unlinked entries</string>

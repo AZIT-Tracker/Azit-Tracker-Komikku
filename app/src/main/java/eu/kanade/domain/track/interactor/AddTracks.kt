@@ -4,6 +4,7 @@ import android.app.Application
 import eu.kanade.domain.chapter.interactor.GetChapterEditions
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
+import eu.kanade.domain.track.service.PendingReadingLink
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.Tracker
@@ -24,6 +25,7 @@ import tachiyomi.domain.track.interactor.InsertTrack
 import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import eu.kanade.tachiyomi.data.database.models.Track as DbTrack
 
 class AddTracks(
     private val insertTrack: InsertTrack,
@@ -105,6 +107,20 @@ class AddTracks(
 
     suspend fun bindEnhancedTrackers(manga: Manga, source: Source) = withNonCancellableContext {
         withIOContext {
+            // KMK -->
+            // Added while searching a title of the reading list: it is that title.
+            PendingReadingLink.take()?.let { link ->
+                val tracker = trackerManager.get(link.trackerId) ?: return@let
+                val item = DbTrack.create(tracker.id).apply {
+                    remote_id = link.entry.remoteId
+                    title = link.entry.title
+                    tracking_url = link.entry.trackingUrl
+                    status = tracker.getReadingStatus()
+                }
+                tracker.register(item, manga.id) // shows why when it fails
+            }
+            // KMK <--
+
             trackerManager.loggedInTrackers()
                 .filterIsInstance<EnhancedTracker>()
                 .filter { it.accept(source) }

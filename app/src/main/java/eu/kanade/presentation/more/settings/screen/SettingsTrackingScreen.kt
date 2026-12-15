@@ -177,6 +177,11 @@ object SettingsTrackingScreen : SearchableSettings {
                 subtitle = stringResource(KMR.strings.unlinked_entries_check_summary),
                 onClick = { navigator.push(UnlinkedEntriesScreen()) },
             ),
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(KMR.strings.reading_list_check),
+                subtitle = stringResource(KMR.strings.reading_list_check_summary),
+                onClick = { navigator.push(ReadingListScreen()) },
+            ),
             // KMK <--
             // SY -->
             Preference.PreferenceItem.SwitchPreference(

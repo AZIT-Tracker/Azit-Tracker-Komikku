@@ -154,7 +154,10 @@ class MangaScreen(
                 lifecycle = lifecycleOwner.lifecycle,
                 mangaId = mangaId,
                 isFromSource = fromSource,
-                smartSearched = smartSearchConfig != null,
+                // KMK -->
+                // No origin manga (a recommendation, the reading list): nothing to merge into
+                smartSearched = smartSearchConfig?.origMangaId != null,
+                // KMK <--
             )
         }
 

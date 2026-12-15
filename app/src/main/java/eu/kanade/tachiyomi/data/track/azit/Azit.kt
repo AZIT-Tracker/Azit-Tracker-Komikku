@@ -12,6 +12,8 @@ import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.track.BaseTracker
 import eu.kanade.tachiyomi.data.track.DeletableTracker
+import eu.kanade.tachiyomi.data.track.ReadingEntry
+import eu.kanade.tachiyomi.data.track.ReadingListTracker
 import eu.kanade.tachiyomi.data.track.TrackStatus
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.azit.AzitMapping.copyFrom
@@ -63,7 +65,10 @@ import tachiyomi.domain.track.model.Track as DomainTrack
  * The remote id is Azit's `media_id`: once bound, every call names the title by it (no search).
  * Before that, Azit finds the title from the AniList id, the page address and the titles.
  */
-class Azit(id: Long) : BaseTracker(id, "Azit Tracker"), DeletableTracker {
+class Azit(id: Long) :
+    BaseTracker(id, "Azit Tracker"),
+    DeletableTracker,
+    ReadingListTracker {
 
     companion object {
         const val READING = AzitMapping.READING
@@ -277,6 +282,22 @@ class Azit(id: Long) : BaseTracker(id, "Azit Tracker"), DeletableTracker {
         val entry = api.lookup(fullQuery(track)) ?: return track
         return track.copyEntry(entry)
     }
+
+    // KMK -->
+    override suspend fun getReadingList(): List<ReadingEntry> {
+        val server = getServer()
+        return api.listsExport()
+            .filter { it.kind == "MANGA" && it.status == "current" }
+            .map {
+                ReadingEntry(
+                    remoteId = it.mediaId,
+                    title = it.title,
+                    coverUrl = AzitMapping.absoluteUrl(it.coverUrl, server).orEmpty(),
+                    progress = it.progress ?: 0.0,
+                )
+            }
+    }
+    // KMK <--
 
     /** "Remove from Azit": the entry leaves the library, the title stays in Azit's catalogue. */
     override suspend fun delete(track: DomainTrack) {

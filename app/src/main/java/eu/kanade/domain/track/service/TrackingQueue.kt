@@ -1,10 +1,12 @@
 package eu.kanade.domain.track.service
 
+import android.app.Application
 import eu.kanade.domain.track.model.toDbTrack
 import eu.kanade.domain.track.model.toDomainTrack
 import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.data.track.azit.Azit
+import eu.kanade.tachiyomi.util.system.toast
 import exh.log.xLogD
 import exh.log.xLogW
 import kotlinx.coroutines.CoroutineScope
@@ -13,8 +15,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import tachiyomi.core.common.i18n.pluralStringResource
+import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.InsertTrack
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.ConcurrentHashMap
@@ -37,9 +42,9 @@ object TrackingQueue {
     private val trackerManager: TrackerManager by lazy { Injekt.get() }
 
     /** [trackerId] just answered: send what waits for it, in the background (once at a time per tracker). */
-    fun onSuccess(trackerId: Long) {
-        if (store.getItems().isEmpty()) return
-        scope.launch { flush(trackerId) }
+    fun onSuccess(trackerId: Long, alreadySent: Int = 0) {
+        if (alreadySent == 0 && store.getItems().isEmpty()) return
+        scope.launch { flush(trackerId, alreadySent) }
     }
 
     /** Send everything waiting, tracker by tracker (the "Retry now" button). */
@@ -55,13 +60,18 @@ object TrackingQueue {
      * Send everything waiting for [trackerId]; stops at its first failure (still unreachable: the rest stays).
      * Returns true when nothing is left for it.
      */
-    suspend fun flush(trackerId: Long): Boolean {
+    suspend fun flush(trackerId: Long, alreadySent: Int = 0): Boolean {
         val lock = locks.getOrPut(trackerId) { Mutex() }
-        if (lock.isLocked) return false // already being sent
+        if (lock.isLocked) {
+            announce(trackerId, alreadySent)
+            return false // already being sent
+        }
+        var sent = alreadySent
         return lock.withLock {
             val service = trackerManager.get(trackerId) ?: return@withLock true
             if (!service.isLoggedIn) return@withLock false
-            if (service is Azit) return@withLock flushAzit(service) // our own tracker: everything in one request
+            // our own tracker: everything in one request
+            if (service is Azit) return@withLock flushAzit(service) { sent += it }
             for (item in store.getItems()) {
                 val track = getTracks.awaitOne(item.trackId)
                 if (track == null) {
@@ -76,6 +86,7 @@ object TrackingQueue {
                         val updated = remote.copy(lastChapterRead = chapter)
                         service.update(updated.toDbTrack(), true)
                         insertTrack.await(updated)
+                        sent++
                     }
                     store.remove(item.trackId)
                     xLogD("Sent waiting progress: track ${item.trackId}, chapter $chapter")
@@ -86,11 +97,21 @@ object TrackingQueue {
                 }
             }
             true
+        }.also { announce(trackerId, sent) }
+    }
+
+    /** What waited while [trackerId] could not be reached has arrived: the only message about it. */
+    private suspend fun announce(trackerId: Long, count: Int) {
+        if (count <= 0) return
+        val name = trackerManager.get(trackerId)?.name ?: return
+        withUIContext {
+            val context = Injekt.get<Application>()
+            context.toast(context.pluralStringResource(KMR.plurals.tracking_queue_sent, count, name, count))
         }
     }
 
     /** Everything waiting for Azit, in one request; each title answered on its own. */
-    private suspend fun flushAzit(azit: Azit): Boolean {
+    private suspend fun flushAzit(azit: Azit, onSent: (Int) -> Unit): Boolean {
         val waiting = store.getItems().mapNotNull { item ->
             val track = getTracks.awaitOne(item.trackId)
             if (track == null) {
@@ -121,6 +142,7 @@ object TrackingQueue {
                 store.recordFailure(item.trackId, error.message ?: error::class.simpleName)
             }
         }
+        onSent(results.count { it.isSuccess })
         xLogD("Sent waiting progress to Azit: ${results.count { it.isSuccess }} of ${results.size}")
         return allSent
     }

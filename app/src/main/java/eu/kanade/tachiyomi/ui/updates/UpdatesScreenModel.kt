@@ -17,10 +17,11 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
-import eu.kanade.tachiyomi.util.chapter.keepOneChapterEach
+import eu.kanade.tachiyomi.util.chapter.visibleChapters
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import exh.source.EH_SOURCE_ID
 import exh.source.EXH_SOURCE_ID
+import exh.source.MERGED_SOURCE_ID
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentListOf
@@ -70,6 +71,8 @@ class UpdatesScreenModel(
     private val getManga: GetManga = Injekt.get(),
     private val getChapter: GetChapter = Injekt.get(),
     // Azit -->
+    private val getMergedChaptersByMangaId: tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId =
+        Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     // Azit <--
     private val libraryPreferences: LibraryPreferences = Injekt.get(),
@@ -120,7 +123,7 @@ class UpdatesScreenModel(
             ) { updates, _, _, itemPreferences ->
                 updates
                     // Azit -->
-                    .withoutHiddenDuplicates()
+                    .withoutHiddenChapters()
                     // Azit <--
                     .toUpdateItems()
                     .applyFilters(itemPreferences)
@@ -180,24 +183,25 @@ class UpdatesScreenModel(
 
     // Azit -->
     /**
-     * Drops the chapters that series' chapter list hides with "Hide duplicate chapters": an update is shown only if
-     * the chapter is visible in the series' chapter list.
+     * Keeps an update only if the series' chapter list shows that chapter: not of an excluded scanlator, not hidden
+     * one by one (unless the series shows those), and the copy kept by "Hide duplicate chapters" or by a merged
+     * series' own choice between its sources.
      */
-    private suspend fun List<UpdatesWithRelations>.withoutHiddenDuplicates(): List<UpdatesWithRelations> {
-        val hidden = HashSet<Long>()
-        // Chapters hidden one by one too (selection menu -> Hide), unless their series shows them.
+    private suspend fun List<UpdatesWithRelations>.withoutHiddenChapters(): List<UpdatesWithRelations> {
         val hiddenOneByOne = Injekt.get<eu.kanade.domain.chapter.interactor.GetHiddenChapters>().await()
+        val visible = HashSet<Long>()
+        val checked = HashSet<Long>()
         map { it.mangaId }.distinct().forEach { mangaId ->
             val manga = getManga.await(mangaId) ?: return@forEach
-            if (!manga.showHiddenChapters) {
-                filter { it.mangaId == mangaId && it.chapterId in hiddenOneByOne }.forEach { hidden += it.chapterId }
+            val chapters = if (manga.source == MERGED_SOURCE_ID) {
+                getMergedChaptersByMangaId.await(mangaId, applyFilter = true)
+            } else {
+                getChaptersByMangaId.await(mangaId, applyFilter = true)
             }
-            if (!manga.hideDuplicateChapters) return@forEach
-            val chapters = getChaptersByMangaId.await(mangaId, applyFilter = true)
-            val visible = chapters.keepOneChapterEach(manga.duplicatesKeepLast) { it }.mapTo(HashSet()) { it.id }
-            chapters.forEach { if (it.id !in visible) hidden += it.id }
+            chapters.visibleChapters(manga, hiddenOneByOne) { it }.forEach { visible += it.id }
+            checked += mangaId
         }
-        return if (hidden.isEmpty()) this else filterNot { it.chapterId in hidden }
+        return filter { it.mangaId !in checked || it.chapterId in visible }
     }
     // Azit <--
 

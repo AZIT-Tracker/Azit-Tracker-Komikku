@@ -72,9 +72,13 @@ class TrackChapter(
                             // Azit <--
                             service.update(updatedTrack.toDbTrack(), true)
                             insertTrack.await(updatedTrack)
+                            // KMK -->
+                            val wasWaiting = delayedTrackingStore.getItems().any { it.trackId == track.id }
+                            // KMK <--
                             delayedTrackingStore.remove(track.id)
                             // KMK -->
-                            TrackingQueue.onSuccess(track.trackerId) // it answers again: send what it missed
+                            // it answers again: send what it missed (and say so)
+                            TrackingQueue.onSuccess(track.trackerId, alreadySent = if (wasWaiting) 1 else 0)
                             // KMK <--
                         } catch (e: Exception) {
                             // Azit -->: kept here so the progress sent later still completes the entry

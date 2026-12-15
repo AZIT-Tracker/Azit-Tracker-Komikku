@@ -17,20 +17,22 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.core.model.ScreenModel
+import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.util.Screen
-import eu.kanade.tachiyomi.data.track.Tracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.launch
@@ -55,25 +57,31 @@ import uy.kohesive.injekt.api.get
  */
 class UnlinkedEntriesScreen : Screen() {
 
-    /** For one tracker: the library series it does not track. */
-    private data class Unlinked(val tracker: Tracker, val manga: List<Manga>)
+    private class UnlinkedSections : ScreenModel {
+        val byTracker = mutableStateMapOf<Long, List<Manga>>()
+    }
 
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
-        val trackerManager = remember { Injekt.get<TrackerManager>() }
         val sourceManager = remember { Injekt.get<SourceManager>() }
+        val trackers = remember { Injekt.get<TrackerManager>().loggedInTrackers() }
 
-        // Read again every time the screen shows (after linking a series on its page, it leaves the list).
-        val unlinked by produceState<List<Unlinked>?>(initialValue = null) {
-            value = withIOContext {
-                val library = Injekt.get<GetLibraryManga>().await().map { it.manga }.distinctBy { it.id }
-                    .sortedBy { it.title.lowercase() }
-                val tracks = Injekt.get<GetTracks>().await()
-                val linked = tracks.groupBy({ it.trackerId }, { it.mangaId }).mapValues { (_, ids) -> ids.toSet() }
-                trackerManager.loggedInTrackers().map { tracker ->
-                    val ids = linked[tracker.id].orEmpty()
-                    Unlinked(tracker, library.filter { it.id !in ids })
+        // For each tracker, the library series it does not track: each section fills in on its own, read again every
+        // time the screen shows (after linking a series on its page, it leaves the list).
+        val sections = rememberScreenModel { UnlinkedSections() }.byTracker
+        LaunchedEffect(Unit) {
+            trackers.forEach { tracker ->
+                launch {
+                    sections[tracker.id] = withIOContext {
+                        val linked = Injekt.get<GetTracks>().await()
+                            .filter { it.trackerId == tracker.id }
+                            .map { it.mangaId }
+                            .toSet()
+                        Injekt.get<GetLibraryManga>().await().map { it.manga }.distinctBy { it.id }
+                            .filter { it.id !in linked }
+                            .sortedBy { it.title.lowercase() }
+                    }
                 }
             }
         }
@@ -87,33 +95,34 @@ class UnlinkedEntriesScreen : Screen() {
                 )
             },
         ) { contentPadding ->
-            val lists = unlinked
             when {
-                lists == null -> LoadingScreen(Modifier.padding(contentPadding))
-                lists.isEmpty() -> EmptyScreen(
+                trackers.isEmpty() -> EmptyScreen(
                     stringRes = KMR.strings.unlinked_entries_no_tracker,
                     modifier = Modifier.padding(contentPadding),
                 )
                 else -> {
-                    val pagerState = rememberPagerState { lists.size }
+                    val pagerState = rememberPagerState { trackers.size }
                     val scope = rememberCoroutineScope()
                     Column(Modifier.padding(contentPadding)) {
                         PrimaryScrollableTabRow(selectedTabIndex = pagerState.currentPage, edgePadding = 0.dp) {
-                            lists.forEachIndexed { index, list ->
+                            trackers.forEachIndexed { index, tracker ->
                                 Tab(
                                     selected = pagerState.currentPage == index,
                                     onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                    text = { TabText(text = list.tracker.name, badgeCount = list.manga.size) },
+                                    text = { TabText(text = tracker.name, badgeCount = sections[tracker.id]?.size) },
                                 )
                             }
                         }
                         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                            val list = lists[page]
-                            if (list.manga.isEmpty()) {
-                                EmptyScreen(stringResource(KMR.strings.unlinked_entries_none, list.tracker.name))
+                            val tracker = trackers[page]
+                            val manga = sections[tracker.id]
+                            if (manga == null) {
+                                LoadingScreen()
+                            } else if (manga.isEmpty()) {
+                                EmptyScreen(stringResource(KMR.strings.unlinked_entries_none, tracker.name))
                             } else {
                                 LazyColumn(Modifier.fillMaxSize()) {
-                                    items(list.manga, key = { it.id }) { manga ->
+                                    items(manga, key = { it.id }) { manga ->
                                         UnlinkedRow(
                                             manga = manga,
                                             sourceName = remember(manga.source) { sourceManager.getOrStub(manga.source).name },

@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.data.track
 
+import kotlinx.serialization.Serializable
+
 // KMK -->
 /** One title of the "reading" list kept on a tracker's site. */
+@Serializable
 data class ReadingEntry(
     val remoteId: Long,
     val title: String,

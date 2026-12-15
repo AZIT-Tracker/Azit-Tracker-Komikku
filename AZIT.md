@@ -145,9 +145,16 @@ new files hold only fork code.
   prologue) stays unread until chapter 1 is read.
 - **Offline queue**: chapters read while Azit (or any tracker) can't be reached wait, per tracker, and go out as
   soon as that tracker answers again (several at once for Azit). Settings → Tracking → **Show chapters waiting to
-  be sent** lists them, why they wait, and sends them again.
+  be sent** lists them, why they wait, and sends them again. A tracker that can't be reached shows no error
+  message; once the waiting chapters have gone out, a short message says how many were sent.
 - **Unlinked entries**: Settings → Tracking → **Check unlinked entries** lists the library series not linked to
-  each tracker; tap one to link it.
+  each tracker; tap one to link it. The tabs show at once and each one fills on its own.
+- **Add from reading list**: Settings → Tracking → **Add from reading list**, the other way round: one tab per
+  tracker (Azit, AniList, MyAnimeList) listing what you are reading there that no library series is linked to.
+  Tap one to search it in your sources; the series you add to the library is linked to it. Entries show as they
+  arrive and can be used while the rest loads. A list is kept for 6 hours (the refresh button asks again), and an
+  older one still serves when the tracker can't be reached. Azit answers through `GET /api/tracking/reading`,
+  which accepts only a Komikku device token (or an "any app" one) and returns that account's titles being read.
 - **Manual search** when the automatic one finds nothing, from the tracking sheet.
 - **A finished series completes the entry**: reading the last chapter of a series marked Completed sets the
   tracker entry to completed, even when the tracker doesn't know the chapter count (it gets the series' own),
@@ -158,7 +165,8 @@ new files hold only fork code.
 ### Chapters
 
 - **Hide duplicate chapters** (chapter filter): one copy per chapter number, the first uploaded or the last
-  uploaded ("Show the first / last uploaded").
+  uploaded ("Show the first / last uploaded"). Updates shows only what the series' list shows: no hidden
+  duplicate, no excluded scanlator, also for merged series.
 - **Hide chapters one by one**: selection bar → ⋮ → Hide / Unhide. Filter → **Show hidden chapters (N)** brings
   them back faded, **Unhide all hidden chapters** clears them. Hidden chapters are left out of the reader's
   next / previous, Updates, the Start / Resume button, the library's counts and "continue reading".

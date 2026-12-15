@@ -2,10 +2,10 @@ package eu.kanade.tachiyomi.data.track.azit
 
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitDuplicates
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitEntry
-import eu.kanade.tachiyomi.data.track.azit.dto.AzitListRow
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitMe
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitMediaPage
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitProgressWrite
+import eu.kanade.tachiyomi.data.track.azit.dto.AzitReading
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitSection
 import eu.kanade.tachiyomi.data.track.azit.dto.AzitTitleQuery
 import eu.kanade.tachiyomi.network.GET
@@ -131,10 +131,10 @@ class AzitApi(
     }
 
     // KMK -->
-    /** Every manga / comic of the library with its status and progress. */
-    suspend fun listsExport(): List<AzitListRow> = withIOContext {
-        val response = execute { client.newCall(GET("${server()}$LISTS_EXPORT", headers(token()))).awaitSuccess() }
-        json.decodeFromString<List<AzitListRow>>(response)
+    /** The manga / comics being read (only what the reading list shows: quick even with a big library). */
+    suspend fun reading(): List<AzitReading> = withIOContext {
+        val response = execute { client.newCall(GET("${server()}$READING", headers(token()))).awaitSuccess() }
+        json.decodeFromString<List<AzitReading>>(response)
     }
     // KMK <--
 
@@ -195,7 +195,7 @@ class AzitApi(
         // KMK -->
         const val DUPLICATES = "/api/tracking/duplicates"
         const val IMAGES = "/api/tracking/images"
-        const val LISTS_EXPORT = "/api/tracking/lists-export"
+        const val READING = "/api/tracking/reading"
         // KMK <--
         const val ENTRY = "/api/tracking/entry"
         const val MEDIA = "/api/media"

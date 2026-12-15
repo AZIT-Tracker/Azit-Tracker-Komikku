@@ -284,18 +284,16 @@ class Azit(id: Long) :
     }
 
     // KMK -->
-    override suspend fun getReadingList(): List<ReadingEntry> {
+    override suspend fun getReadingList(onPage: (List<ReadingEntry>) -> Unit): List<ReadingEntry> {
         val server = getServer()
-        return api.listsExport()
-            .filter { it.kind == "MANGA" && it.status == "current" }
-            .map {
-                ReadingEntry(
-                    remoteId = it.mediaId,
-                    title = it.title,
-                    coverUrl = AzitMapping.absoluteUrl(it.coverUrl, server).orEmpty(),
-                    progress = it.progress ?: 0.0,
-                )
-            }
+        return api.reading().map {
+            ReadingEntry(
+                remoteId = it.mediaId,
+                title = it.title,
+                coverUrl = AzitMapping.absoluteUrl(it.coverUrl, server).orEmpty(),
+                progress = it.progress,
+            )
+        }
     }
     // KMK <--
 

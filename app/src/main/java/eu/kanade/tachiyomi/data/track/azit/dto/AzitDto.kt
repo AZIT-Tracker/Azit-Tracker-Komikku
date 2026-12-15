@@ -258,17 +258,14 @@ data class AzitEntrySummary(
 )
 
 // KMK -->
-/** A row of `GET /api/tracking/lists-export`. */
+/** A title being read, from `GET /api/tracking/reading`. */
 @Serializable
-data class AzitListRow(
+data class AzitReading(
     @SerialName("media_id")
     val mediaId: Long,
     val title: String,
-    /** `MANGA` or `ANIME`. */
-    val kind: String,
-    val status: String? = null,
-    val progress: Double? = null,
     @SerialName("cover_url")
     val coverUrl: String? = null,
+    val progress: Double = 0.0,
 )
 // KMK <--

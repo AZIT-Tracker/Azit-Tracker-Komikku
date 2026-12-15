@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
@@ -23,11 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.ScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
+import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.track.service.PendingReadingLink
@@ -48,11 +48,12 @@ import eu.kanade.tachiyomi.data.track.ReadingListTracker
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.browse.source.SourcesScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
-import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
@@ -73,37 +74,18 @@ import java.io.File
  */
 class ReadingListScreen : Screen() {
 
-    private class ReadingSections : ScreenModel {
-        val byTracker = mutableStateMapOf<Long, Missing>()
-    }
-
-    /** For one tracker: the titles to add, or why its list could not be read. */
-    private data class Missing(val entries: List<ReadingEntry>, val error: String? = null)
-
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val context = LocalContext.current
-        val trackers = remember {
-            Injekt.get<TrackerManager>().loggedInTrackers().filterIsInstance<ReadingListTracker>()
-        }
-        val cache = remember { ReadingListCache(File(context.cacheDir, "reading_lists")) }
+        val model = rememberScreenModel { ReadingListModel(ReadingListCache(File(context.cacheDir, "reading_lists"))) }
+        val trackers = model.trackers
 
-        // Back on this screen: whatever was not added is no longer waiting for a series.
-        LaunchedEffect(Unit) { PendingReadingLink.clear() }
-
-        // Each tracker's section fills in as soon as it is ready, without waiting for the others.
-        val sections = rememberScreenModel { ReadingSections() }.byTracker
-        var refreshes by remember { mutableIntStateOf(0) }
-        LaunchedEffect(refreshes) {
-            val refresh = refreshes > 0
-            if (refresh) sections.clear()
-            trackers.forEach { tracker ->
-                launch {
-                    val (entries, error) = load(tracker, cache, refresh)
-                    sections[tracker.id] = Missing(entries, error)
-                }
-            }
+        LaunchedEffect(Unit) {
+            // Back on this screen: whatever was not added is no longer waiting for a series.
+            PendingReadingLink.clear()
+            // What was linked meanwhile leaves the lists; the lists themselves are not asked again.
+            model.readLinks()
         }
 
         Scaffold(
@@ -112,7 +94,7 @@ class ReadingListScreen : Screen() {
                     title = stringResource(KMR.strings.reading_list_title),
                     navigateUp = navigator::pop,
                     actions = {
-                        IconButton(onClick = { refreshes++ }) {
+                        IconButton(onClick = model::refresh) {
                             Icon(Icons.Outlined.Refresh, stringResource(MR.strings.action_webview_refresh))
                         }
                     },
@@ -135,22 +117,27 @@ class ReadingListScreen : Screen() {
                                     selected = pagerState.currentPage == index,
                                     onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
                                     text = {
-                                        TabText(text = tracker.name, badgeCount = sections[tracker.id]?.entries?.size)
+                                        TabText(text = tracker.name, badgeCount = model.missing(tracker.id)?.size)
                                     },
                                 )
                             }
                         }
                         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
                             val tracker = trackers[page]
-                            val list = sections[tracker.id]
+                            val list = model.lists[tracker.id]
+                            val missing = model.missing(tracker.id)
                             when {
-                                list == null -> LoadingScreen()
-                                list.error != null -> EmptyScreen(list.error)
-                                list.entries.isEmpty() -> EmptyScreen(
+                                list?.error != null -> EmptyScreen(list.error)
+                                missing == null || (missing.isEmpty() && list?.loading == true) -> LoadingScreen()
+                                missing.isEmpty() -> EmptyScreen(
                                     stringResource(KMR.strings.reading_list_none, tracker.name),
                                 )
+                                // What has arrived can be used while the rest is still being read
                                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                                    items(list.entries, key = { it.remoteId }) { entry ->
+                                    if (list?.loading == true) {
+                                        item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                                    }
+                                    items(missing, key = { it.remoteId }) { entry ->
                                         ReadingRow(
                                             entry = entry,
                                             onClick = {
@@ -172,25 +159,65 @@ class ReadingListScreen : Screen() {
 }
 
 // KMK -->
-/** What [tracker] says is being read that no library series is linked to (the links are read every time). */
-private suspend fun load(
-    tracker: ReadingListTracker,
-    cache: ReadingListCache,
-    refresh: Boolean,
-): Pair<List<ReadingEntry>, String?> = withIOContext {
-    try {
-        val libraryIds = Injekt.get<GetLibraryManga>().await().map { it.manga.id }.toSet()
-        val linked = Injekt.get<GetTracks>().await()
-            .filter { it.trackerId == tracker.id && it.mangaId in libraryIds }
-            .map { it.remoteId }
-            .toSet()
-        val account = (tracker.getUsername() + tracker.getPassword()).hashCode()
-        val entries = cache.get(tracker.id, account, refresh) { tracker.getReadingList() }
-        entries.filter { it.remoteId !in linked }.sortedBy { it.title.lowercase() } to null
-    } catch (e: Exception) {
-        if (e is CancellationException) throw e
-        logcat(LogPriority.WARN, e) { "Could not read the reading list of ${tracker.name}" }
-        emptyList<ReadingEntry>() to (e.message ?: e::class.simpleName)
+/** The lists, read in the screen model's scope: they keep loading while a title is being searched. */
+private class ReadingListModel(private val cache: ReadingListCache) : ScreenModel {
+
+    data class TrackerList(
+        val entries: List<ReadingEntry> = emptyList(),
+        val loading: Boolean = true,
+        val error: String? = null,
+    )
+
+    val trackers = Injekt.get<TrackerManager>().loggedInTrackers().filterIsInstance<ReadingListTracker>()
+    val lists = mutableStateMapOf<Long, TrackerList>()
+    private val linked = mutableStateMapOf<Long, Set<Long>>()
+    private val jobs = mutableMapOf<Long, Job>()
+
+    init {
+        trackers.forEach { load(it, refresh = false) }
+    }
+
+    fun refresh() = trackers.forEach { load(it, refresh = true) }
+
+    /** The titles of [trackerId] no library series is linked to; null until something is known. */
+    fun missing(trackerId: Long): List<ReadingEntry>? {
+        val list = lists[trackerId] ?: return null
+        val ids = linked[trackerId] ?: return null
+        return list.entries.filter { it.remoteId !in ids }
+    }
+
+    suspend fun readLinks() {
+        val byTracker = withIOContext {
+            val libraryIds = Injekt.get<GetFavorites>().await().map { it.id }.toSet()
+            Injekt.get<GetTracks>().await()
+                .filter { it.mangaId in libraryIds }
+                .groupBy({ it.trackerId }, { it.remoteId })
+        }
+        trackers.forEach { linked[it.id] = byTracker[it.id].orEmpty().toSet() }
+    }
+
+    private fun load(tracker: ReadingListTracker, refresh: Boolean) {
+        jobs[tracker.id]?.cancel()
+        lists[tracker.id] = TrackerList()
+        jobs[tracker.id] = screenModelScope.launch {
+            lists[tracker.id] = try {
+                val account = (tracker.getUsername() + tracker.getPassword()).hashCode()
+                val entries = withIOContext {
+                    cache.get(tracker.id, account, refresh) {
+                        val arrived = mutableListOf<ReadingEntry>()
+                        tracker.getReadingList { page ->
+                            arrived += page.sortedBy { it.title.lowercase() }
+                            lists[tracker.id] = TrackerList(arrived.toList())
+                        }
+                    }
+                }
+                TrackerList(entries.sortedBy { it.title.lowercase() }, loading = false)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                logcat(LogPriority.WARN, e) { "Could not read the reading list of ${tracker.name}" }
+                TrackerList(loading = false, error = e.message ?: e::class.simpleName)
+            }
+        }
     }
 }
 // KMK <--

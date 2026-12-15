@@ -16,6 +16,7 @@ data class ReadingEntry(
 
 /** A tracker that can send the list of what you are reading, to find those titles and add them to the library. */
 interface ReadingListTracker : Tracker {
-    suspend fun getReadingList(): List<ReadingEntry>
+    /** The whole list. A tracker that answers in pages also gives each to [onPage] as it arrives. */
+    suspend fun getReadingList(onPage: (List<ReadingEntry>) -> Unit): List<ReadingEntry>
 }
 // KMK <--

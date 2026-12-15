@@ -27,7 +27,8 @@ class MyAnimeList(id: Long) :
     // KMK -->
     ReadingListTracker {
 
-    override suspend fun getReadingList(): List<ReadingEntry> = api.getReadingList()
+    override suspend fun getReadingList(onPage: (List<ReadingEntry>) -> Unit): List<ReadingEntry> =
+        api.getReadingList(onPage)
     // KMK <--
 
     companion object {

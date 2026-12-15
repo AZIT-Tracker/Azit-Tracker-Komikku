@@ -37,7 +37,7 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.util.lang.withIOContext
-import tachiyomi.domain.manga.interactor.GetLibraryManga
+import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.domain.source.service.SourceManager
@@ -78,7 +78,7 @@ class UnlinkedEntriesScreen : Screen() {
                             .filter { it.trackerId == tracker.id }
                             .map { it.mangaId }
                             .toSet()
-                        Injekt.get<GetLibraryManga>().await().map { it.manga }.distinctBy { it.id }
+                        Injekt.get<GetFavorites>().await()
                             .filter { it.id !in linked }
                             .sortedBy { it.title.lowercase() }
                     }

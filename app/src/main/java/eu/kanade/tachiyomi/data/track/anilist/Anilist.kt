@@ -26,7 +26,8 @@ class Anilist(id: Long) :
     // KMK -->
     ReadingListTracker {
 
-    override suspend fun getReadingList(): List<ReadingEntry> = api.getReadingList(getUsername().toInt())
+    override suspend fun getReadingList(onPage: (List<ReadingEntry>) -> Unit): List<ReadingEntry> =
+        api.getReadingList(getUsername().toInt())
     // KMK <--
 
     companion object {

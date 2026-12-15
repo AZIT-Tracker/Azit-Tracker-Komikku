@@ -17,7 +17,7 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
-import eu.kanade.tachiyomi.util.chapter.visibleChapters
+import eu.kanade.tachiyomi.util.chapter.onlyShownChapters
 import eu.kanade.tachiyomi.util.lang.toLocalDate
 import exh.source.EH_SOURCE_ID
 import exh.source.EXH_SOURCE_ID
@@ -189,19 +189,16 @@ class UpdatesScreenModel(
      */
     private suspend fun List<UpdatesWithRelations>.withoutHiddenChapters(): List<UpdatesWithRelations> {
         val hiddenOneByOne = Injekt.get<eu.kanade.domain.chapter.interactor.GetHiddenChapters>().await()
-        val visible = HashSet<Long>()
-        val checked = HashSet<Long>()
-        map { it.mangaId }.distinct().forEach { mangaId ->
-            val manga = getManga.await(mangaId) ?: return@forEach
+        val series = map { it.mangaId }.distinct().mapNotNull { mangaId ->
+            val manga = getManga.await(mangaId) ?: return@mapNotNull null
             val chapters = if (manga.source == MERGED_SOURCE_ID) {
                 getMergedChaptersByMangaId.await(mangaId, applyFilter = true)
             } else {
                 getChaptersByMangaId.await(mangaId, applyFilter = true)
             }
-            chapters.visibleChapters(manga, hiddenOneByOne) { it }.forEach { visible += it.id }
-            checked += mangaId
-        }
-        return filter { it.mangaId !in checked || it.chapterId in visible }
+            mangaId to (manga to chapters)
+        }.toMap()
+        return onlyShownChapters(series, hiddenOneByOne, { it.mangaId }, { it.chapterId })
     }
     // Azit <--
 

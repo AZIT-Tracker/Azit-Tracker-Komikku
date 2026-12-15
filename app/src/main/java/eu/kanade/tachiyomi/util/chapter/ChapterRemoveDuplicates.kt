@@ -49,3 +49,23 @@ fun <T> List<T>.visibleChapters(manga: Manga, hiddenIds: Set<Long>, chapterOf: (
     return if (manga.hideDuplicateChapters) shown.keepOneChapterEach(manga.duplicatesKeepLast, chapterOf) else shown
 }
 // Azit <--
+
+// Azit -->
+/**
+ * The rows (the Updates tab's) whose chapter their series' list shows. [series] gives, by manga id, the series and the
+ * chapters of its list before [visibleChapters] (excluded scanlators already left out, a merged series already made
+ * one list of its sources): a row whose chapter is not in it is dropped. A series not given keeps its rows.
+ */
+fun <T> List<T>.onlyShownChapters(
+    series: Map<Long, Pair<Manga, List<Chapter>>>,
+    hiddenIds: Set<Long>,
+    mangaIdOf: (T) -> Long,
+    chapterIdOf: (T) -> Long,
+): List<T> {
+    val shown = series.mapValues { (_, value) ->
+        val (manga, chapters) = value
+        chapters.visibleChapters(manga, hiddenIds) { it }.mapTo(HashSet()) { it.id }
+    }
+    return filter { row -> shown[mangaIdOf(row)]?.contains(chapterIdOf(row)) != false }
+}
+// Azit <--

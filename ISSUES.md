@@ -4,7 +4,7 @@ Problems found in Komikku's code that are known but not fixed yet, usually becau
 
 When you fix an entry, delete it in the same commit. When you find a problem you won't fix now, add it here instead of leaving it in a review or a commit message. Keep each entry self-contained: name files and functions rather than line numbers, which go stale. Entries are grouped by area (downloads, WebView, Cloudflare): add a new one next to the entries it relates to, the same file or class first, and only at the end when it relates to none.
 
-Severity: **race** = only under a thread-timing window, **minor** = small user impact, **leak** = resources kept longer than needed, **convention** = breaks a rule in `AGENTS.md` without a user-visible bug.
+Severity: **race** = only under a thread-timing window, **minor** = small user impact, **leak** = resources kept longer than needed, **performance** = slow or unresponsive under load, **convention** = breaks a rule in `AGENTS.md` without a user-visible bug.
 
 ---
 
@@ -125,3 +125,23 @@ Severity: **race** = only under a thread-timing window, **minor** = small user i
 - **Fix:** rebuild `currentDelegatedSources` from the delegated sources of each extension-list emission (replace its contents in one step, so `handleSourceLibrary` runs once), instead of only adding to it.
 - **Not fixed in komikku-app/komikku's chore/source-id-matching:** the problem predates that branch (class-name matching had it too), and the fix changes how the map is filled, beyond replacing class names with IDs.
 - **Upstream:** not fixed; SY master fills the map the same way.
+
+## Switching the global search filter refetches results that were waiting for the next batch
+
+- **Severity:** minor (a few extra network requests)
+- **Where:** `search` and `collectResults` in `app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/globalsearch/SearchScreenModel.kt`.
+- **What happens:** sources send their results through a channel to one collector, which adds them to the state at most every 200 ms. Switching between Pinned and All with the same query cancels the running search, and the results still queued in its channel are dropped, so `search` sees those sources as loading and fetches them again.
+- **How to hit it:** search with the Pinned filter and tap All while results are still arriving.
+- **Why the results are batched:** each source used to add its result and re-sort the whole result map inside `mutableState.update`. With hundreds of sources finishing together, `update` reran the sort for every concurrent write: up to 62 threads in `sortComparator`, the app at 700–880% CPU, and an ANR while the main thread recomposed the list once per source. One collector that sorts once per batch removes the retries and caps recomposition at five times a second. The refetch is the price: up to 200 ms of finished results can be lost on a filter switch, against a CPU storm on every search with many sources.
+- **Fix:** keep the running search's channel in a field and, when `search` reuses the previous results for the same query, drain that channel into them before it builds the new item map.
+- **Upstream:** mihon/main doesn't refetch here because it adds each result as soon as it arrives, so nothing is queued when the search is cancelled. But it pays for that by re-sorting the whole result map inside `update` in `SearchViewModel` for every result, which is exactly what causes the CPU storm and ANR described above.
+
+## An extension's own `CancellationException` silently stops migration, merging, merged updates, MangaDex tracking and downloads
+
+- **Severity:** minor (needs an extension that throws a `CancellationException` itself, such as its own `withTimeout` firing)
+- **Where:** the catches that rethrow every `CancellationException` around extension calls: `migrateMangas` in `app/src/main/java/mihon/feature/migration/list/MigrationListScreenModel.kt`, `mergeWithAnother` in `app/src/main/java/eu/kanade/tachiyomi/ui/manga/MangaScreen.kt`, `fetchChaptersAndSync` in `app/src/main/java/eu/kanade/tachiyomi/source/online/all/MergedSource.kt`, the MangaDex initial-track catch in `updateChapterList` in `app/src/main/java/eu/kanade/tachiyomi/data/library/LibraryUpdateJob.kt`, and the catches in `launchDownloadJob` and `getOrDownloadImage` in `app/src/main/java/eu/kanade/tachiyomi/data/download/Downloader.kt`.
+- **What happens:** `if (e is CancellationException) throw e` can't tell the coroutine's own cancellation from a `CancellationException` the extension throws, so the extension's one ends the coroutine it runs in as if the user had cancelled it, without an error: the migration stops and closes its dialog, the merge does nothing, a merged title's chapter update ends, the library update stops adding the initial MangaDex track to the rest of that source's titles, and a download's job ends while the chapter stays marked as downloading, so the downloader waits on it and starts no other chapter of that source until the queue changes.
+- **How to hit it:** use an extension whose `getChapterList` or `getPageList` wraps its request in `withTimeout`, and let it time out during a migration, a merged title's update or a download.
+- **Fix:** replace the rethrow with `ensureActive()` (or `currentCoroutineContext().ensureActive()` in a plain `suspend fun`), so only the coroutine's own cancellation is rethrown and the extension's one is handled as a failure, as global search, the deep link screen and MangaDex Random do since komikku-app/komikku#2068.
+- **Not fixed in komikku-app/komikku#2068:** that PR fixes crashes; these stop an operation without crashing, mostly in upstream code, and each needs its own check of what a failure there should do.
+- **Upstream:** not fixed; `Downloader` rethrows the same way in mihon/main and SY master, and so do `MergedSource` and the merge in `MangaScreen` in SY master.

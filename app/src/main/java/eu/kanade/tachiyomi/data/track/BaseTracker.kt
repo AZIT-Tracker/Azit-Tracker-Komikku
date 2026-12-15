@@ -152,7 +152,12 @@ abstract class BaseTracker(
             // KMK -->
             TrackingQueue.onSuccess(id) // this tracker answers: send the progress it missed
             // KMK <--
-        } catch (e: Exception) {
+
+            // KMK -->
+            // Throwable, not Exception: Komga and Suwayomi update through the extension (its client, its headers),
+            // where an Error (TODO(), a class missing from the app) would crash the app when editing the track
+        } catch (e: Throwable) {
+            // KMK <--
             logcat(LogPriority.ERROR, e) { "Failed to update remote track data id=$id" }
             withUIContext { Injekt.get<Application>().toast(e.message) }
         }
